@@ -302,5 +302,17 @@ namespace EnemyEditor
             RefreshEnemiesList();
 
         }
+
+        private void StartGameButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (enemyTemplates.Count == 0)
+            {
+                MessageBox.Show("Сначала добавьте или загрузите противников.");
+                return;
+            }
+
+            var window = new GameWindow(enemyTemplates, enemyIcons);
+            window.ShowDialog();
+        }
     }
 }

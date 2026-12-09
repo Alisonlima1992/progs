@@ -111,15 +111,20 @@
                             Content="Сохранить изменения"
                             Width="130"
                             Height="30"
+                            Margin="0 0 10 0"
                             Click="SaveChangesButton_Click"/>
+                    <Button x:Name="StartGameButton"
+                            Content="Играть"
+                            Width="130"
+                            Height="30"
+                            Click="StartGameButton_Click"/>
                 </StackPanel>
 
                 <ListBox Grid.Row="1"
                      Name="EnemiesListBox"
                      DisplayMemberPath="Name"
-                     SelectionChanged="EnemiesListBox_SelectionChanged"/> 
+                     SelectionChanged="EnemiesListBox_SelectionChanged"/>
             </Grid>
         </Grid>
     </Grid>
 </Window>
-    

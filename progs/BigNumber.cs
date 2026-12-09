@@ -6,11 +6,14 @@ namespace EnemyEditor
     public class BigNumber
     {
         private const int Base = 1000;
+        private const int Precision = 6;
         private readonly int[] number;
+        private readonly int scale;
 
         public BigNumber()
         {
             number = new int[] { 0 };
+            scale = 0;
         }
 
         public BigNumber(string value)
@@ -18,13 +21,32 @@ namespace EnemyEditor
             if (string.IsNullOrWhiteSpace(value))
             {
                 number = new int[] { 0 };
+                scale = 0;
                 return;
             }
 
-            value = value.Trim().TrimStart('0');
+            value = value.Trim().Replace(',', '.');
+            int dot = value.IndexOf('.');
+            int localScale = 0;
+
+            if (dot >= 0)
+            {
+                string intPart = value.Substring(0, dot);
+                string fracPart = value.Substring(dot + 1);
+                if (fracPart.Length > Precision)
+                    fracPart = fracPart.Substring(0, Precision);
+                else
+                    fracPart = fracPart.PadRight(Precision, '0');
+
+                localScale = fracPart.Length;
+                value = (intPart.Length == 0 ? "0" : intPart) + fracPart;
+            }
+
+            value = value.TrimStart('0');
             if (value.Length == 0)
             {
                 number = new int[] { 0 };
+                scale = 0;
                 return;
             }
 
@@ -39,9 +61,11 @@ namespace EnemyEditor
                 number[i] = int.Parse(value.Substring(start, len));
                 end = start;
             }
+
+            scale = localScale;
         }
 
-        private BigNumber(int[] blocks)
+        private BigNumber(int[] blocks, int scale)
         {
             int last = blocks.Length - 1;
             while (last > 0 && blocks[last] == 0)
@@ -49,25 +73,30 @@ namespace EnemyEditor
 
             number = new int[last + 1];
             Array.Copy(blocks, number, last + 1);
+            this.scale = scale;
         }
 
         public BigNumber Add(BigNumber other)
         {
+            int s = Align(other);
             int max = Math.Max(number.Length, other.number.Length);
+            int[] a = ScaleBlocks(number, s);
+            int[] b = ScaleBlocks(other.number, s);
+
             int[] result = new int[max + 1];
             int carry = 0;
 
             for (int i = 0; i < max; i++)
             {
-                int a = i < number.Length ? number[i] : 0;
-                int b = i < other.number.Length ? other.number[i] : 0;
-                int sum = a + b + carry;
+                int ai = i < a.Length ? a[i] : 0;
+                int bi = i < b.Length ? b[i] : 0;
+                int sum = ai + bi + carry;
                 result[i] = sum % Base;
                 carry = sum / Base;
             }
-
             result[max] = carry;
-            return new BigNumber(result);
+
+            return new BigNumber(result, s);
         }
 
         public BigNumber Subtract(BigNumber other)
@@ -75,17 +104,21 @@ namespace EnemyEditor
             if (CompareTo(other) < 0)
                 throw new InvalidOperationException("Результат вычитания отрицателен.");
 
-            int[] result = new int[number.Length];
+            int s = Align(other);
+            int[] a = ScaleBlocks(number, s);
+            int[] b = ScaleBlocks(other.number, s);
+
+            int[] result = new int[a.Length];
             int borrow = 0;
 
-            for (int i = 0; i < number.Length; i++)
+            for (int i = 0; i < a.Length; i++)
             {
-                int a = number[i] - borrow;
-                int b = i < other.number.Length ? other.number[i] : 0;
+                int ai = a[i] - borrow;
+                int bi = i < b.Length ? b[i] : 0;
 
-                if (a < b)
+                if (ai < bi)
                 {
-                    a += Base;
+                    ai += Base;
                     borrow = 1;
                 }
                 else
@@ -93,29 +126,33 @@ namespace EnemyEditor
                     borrow = 0;
                 }
 
-                result[i] = a - b;
+                result[i] = ai - bi;
             }
 
-            return new BigNumber(result);
+            return new BigNumber(result, s);
         }
 
         public BigNumber Multiply(BigNumber other)
         {
-            int[] result = new int[number.Length + other.number.Length];
+            int s = Align(other);
+            int[] a = ScaleBlocks(number, s);
+            int[] b = ScaleBlocks(other.number, s);
 
-            for (int i = 0; i < number.Length; i++)
+            int[] result = new int[a.Length + b.Length];
+
+            for (int i = 0; i < a.Length; i++)
             {
                 int carry = 0;
-                for (int j = 0; j < other.number.Length; j++)
+                for (int j = 0; j < b.Length; j++)
                 {
-                    int cur = result[i + j] + number[i] * other.number[j] + carry;
+                    int cur = result[i + j] + a[i] * b[j] + carry;
                     result[i + j] = cur % Base;
                     carry = cur / Base;
                 }
-                result[i + other.number.Length] += carry;
+                result[i + b.Length] += carry;
             }
 
-            return new BigNumber(result);
+            return new BigNumber(result, s);
         }
 
         public BigNumber Divide(BigNumber other)
@@ -126,17 +163,71 @@ namespace EnemyEditor
             if (CompareTo(other) < 0)
                 return new BigNumber();
 
-            int[] result = new int[number.Length];
-            int remainder = 0;
+            int s = Align(other);
+            int[] a = ScaleBlocks(number, s);
+            int[] b = ScaleBlocks(other.number, s);
 
-            for (int i = number.Length - 1; i >= 0; i--)
+            int divisor = 0;
+            int mult = 1;
+            foreach (int block in b)
             {
-                int current = remainder * Base + number[i];
-                result[i] = current / other.ToInt();
-                remainder = current % other.ToInt();
+                divisor += block * mult;
+                mult *= Base;
             }
 
-            return new BigNumber(result);
+            int[] result = new int[a.Length];
+            int remainder = 0;
+
+            for (int i = a.Length - 1; i >= 0; i--)
+            {
+                int current = remainder * Base + a[i];
+                result[i] = current / divisor;
+                remainder = current % divisor;
+            }
+
+            return new BigNumber(result, s);
+        }
+
+        private int Align(BigNumber other)
+        {
+            return Math.Max(scale, other.scale);
+        }
+
+        private static int[] ScaleBlocks(int[] blocks, int targetScale, int sourceScale = -1)
+        {
+            if (sourceScale < 0) sourceScale = 0;
+            if (targetScale == sourceScale) return blocks;
+
+            int factor = 1;
+            for (int i = 0; i < targetScale - sourceScale; i++)
+                factor *= 10;
+
+            int[] result = new int[blocks.Length + 2];
+            long carry = 0;
+
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                long cur = (long)blocks[i] * factor + carry;
+                result[i] = (int)(cur % Base);
+                carry = cur / Base;
+            }
+            int idx = blocks.Length;
+            while (carry > 0)
+            {
+                result[idx++] = (int)(carry % Base);
+                carry /= Base;
+            }
+
+            int last = idx - 1;
+            while (last > 0 && result[last] == 0) last--;
+            int[] trimmed = new int[last + 1];
+            Array.Copy(result, trimmed, last + 1);
+            return trimmed;
+        }
+
+        private int[] ScaleBlocks(int[] blocks, int targetScale)
+        {
+            return ScaleBlocks(blocks, targetScale, scale);
         }
 
         public int ToInt()
@@ -160,6 +251,7 @@ namespace EnemyEditor
                 value += block * multiplier;
                 multiplier *= Base;
             }
+            if (scale > 0) value /= Math.Pow(10, scale);
             return value;
         }
 
@@ -167,13 +259,17 @@ namespace EnemyEditor
 
         public int CompareTo(BigNumber other)
         {
-            if (number.Length != other.number.Length)
-                return number.Length.CompareTo(other.number.Length);
+            int s = Align(other);
+            int[] a = ScaleBlocks(number, s);
+            int[] b = ScaleBlocks(other.number, s);
 
-            for (int i = number.Length - 1; i >= 0; i--)
+            if (a.Length != b.Length)
+                return a.Length.CompareTo(b.Length);
+
+            for (int i = a.Length - 1; i >= 0; i--)
             {
-                if (number[i] != other.number[i])
-                    return number[i].CompareTo(other.number[i]);
+                if (a[i] != b[i])
+                    return a[i].CompareTo(b[i]);
             }
 
             return 0;
@@ -197,15 +293,11 @@ namespace EnemyEditor
         public override string ToString()
         {
             StringBuilder sb = new StringBuilder();
-
             for (int i = number.Length - 1; i >= 0; i--)
             {
-                if (i == number.Length - 1)
-                    sb.Append(number[i]);
-                else
-                    sb.Append(number[i].ToString("D3"));
+                if (i == number.Length - 1) sb.Append(number[i]);
+                else sb.Append(number[i].ToString("D3"));
             }
-
             return sb.ToString();
         }
     }

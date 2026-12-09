@@ -56,12 +56,12 @@ namespace EnemyEditor
             }
 
             double scale = Math.Pow(1.5, Player.UpgradeLevel - 1);
-            EnemyHealth = new BigNumber(CurrentEnemy.BaseLife.ToString()) *
-                          new BigNumber(CurrentEnemy.LifeModifier.ToString()) *
-                          new BigNumber(scale.ToString("F6"));
-            EnemyGold = new BigNumber(CurrentEnemy.BaseGold.ToString()) *
-                        new BigNumber(CurrentEnemy.GoldModifier.ToString()) *
-                        new BigNumber(scale.ToString("F6"));
+
+            double hp = CurrentEnemy.BaseLife * CurrentEnemy.LifeModifier * scale;
+            double gold = CurrentEnemy.BaseGold * CurrentEnemy.GoldModifier * scale;
+
+            EnemyHealth = new BigNumber(((long)hp).ToString());
+            EnemyGold = new BigNumber(((long)gold).ToString());
         }
 
         public void Hit()

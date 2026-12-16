@@ -10,58 +10,70 @@ namespace EnemyEditor
         private readonly Random random = new Random();
 
         public CPlayer Player { get; private set; }
-        public CEnemyTemplate CurrentEnemy { get; private set; }
+        public CEnemyTemplate? CurrentEnemy { get; private set; }
         public BigNumber EnemyHealth { get; private set; }
+        public BigNumber EnemyMaxHealth { get; private set; }
         public BigNumber EnemyGold { get; private set; }
+
+        public int EnemiesKilled { get; private set; }
 
         public CGame(List<CEnemyTemplate> templates)
         {
             this.templates = templates ?? new List<CEnemyTemplate>();
             Player = new CPlayer();
+            EnemyHealth = new BigNumber();
+            EnemyMaxHealth = new BigNumber();
+            EnemyGold = new BigNumber();
 
-            if (this.templates.Count > 0)
-                SpawnNext();
+            SpawnNext();
         }
 
         public void SpawnNext()
         {
-            if (templates.Count == 0)
+            CurrentEnemy = ChooseTemplate();
+            if (CurrentEnemy == null)
             {
-                CurrentEnemy = null;
                 EnemyHealth = new BigNumber();
+                EnemyMaxHealth = new BigNumber();
                 EnemyGold = new BigNumber();
                 return;
             }
 
+            BigNumber life = new BigNumber(CurrentEnemy.BaseLife);
+            BigNumber gold = new BigNumber(CurrentEnemy.BaseGold);
+            for (int i = 0; i < EnemiesKilled; i++)
+            {
+                life = life * CurrentEnemy.LifeModifier;
+                gold = gold * CurrentEnemy.GoldModifier;
+            }
+
+            if (life.IsZero)
+                life = new BigNumber(1);
+
+            EnemyMaxHealth = life;
+            EnemyHealth = life;
+            EnemyGold = gold;
+        }
+        private CEnemyTemplate? ChooseTemplate()
+        {
+            if (templates.Count == 0)
+                return null;
+
             double sum = templates.Sum(t => t.SpawnChance);
             if (sum <= 0)
-            {
-                CurrentEnemy = templates[0];
-            }
-            else
-            {
-                double roll = random.NextDouble() * sum;
-                double accumulated = 0;
-                CurrentEnemy = templates[templates.Count - 1];
+                return templates[random.Next(templates.Count)];
 
-                foreach (var t in templates)
-                {
-                    accumulated += t.SpawnChance;
-                    if (roll <= accumulated)
-                    {
-                        CurrentEnemy = t;
-                        break;
-                    }
-                }
+            double roll = random.NextDouble() * sum;
+            double accumulated = 0;
+
+            foreach (var t in templates)
+            {
+                accumulated += t.SpawnChance;
+                if (roll < accumulated)
+                    return t;
             }
 
-            double scale = Math.Pow(1.5, Player.UpgradeLevel - 1);
-
-            double hp = CurrentEnemy.BaseLife * CurrentEnemy.LifeModifier * scale;
-            double gold = CurrentEnemy.BaseGold * CurrentEnemy.GoldModifier * scale;
-
-            EnemyHealth = new BigNumber(((long)hp).ToString());
-            EnemyGold = new BigNumber(((long)gold).ToString());
+            return templates[templates.Count - 1];
         }
 
         public void Hit()
@@ -72,6 +84,7 @@ namespace EnemyEditor
             if (Player.Damage >= EnemyHealth)
             {
                 Player.AddGold(EnemyGold);
+                EnemiesKilled++;
                 SpawnNext();
             }
             else

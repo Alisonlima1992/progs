@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System;
+using System.Text.Json.Serialization;
 
 namespace EnemyEditor
 {
@@ -29,8 +30,21 @@ namespace EnemyEditor
             double lifeModifier, int baseGold,
             double goldModifier, double spawnChance)
         {
-            Name = name;
-            IconName = iconName;
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Имя противника не может быть пустым.");
+            if (baseLife <= 0)
+                throw new ArgumentException("BaseLife должно быть больше 0.");
+            if (lifeModifier < 1)
+                throw new ArgumentException("LifeModifier должен быть не меньше 1.");
+            if (baseGold < 0)
+                throw new ArgumentException("BaseGold не может быть отрицательным.");
+            if (goldModifier < 1)
+                throw new ArgumentException("GoldModifier должен быть не меньше 1.");
+            if (spawnChance < 0)
+                throw new ArgumentException("SpawnChance не может быть отрицательным.");
+
+            Name = name.Trim();
+            IconName = iconName ?? "";
             BaseLife = baseLife;
             LifeModifier = lifeModifier;
             BaseGold = baseGold;

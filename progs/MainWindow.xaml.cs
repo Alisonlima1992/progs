@@ -1,12 +1,13 @@
 ﻿using Microsoft.Win32;
-using progs;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Linq;
 
 namespace EnemyEditor
 {
@@ -14,15 +15,40 @@ namespace EnemyEditor
     {
         private const int IconListSize = 64;
 
-        private List<EnemyIcon> enemyIcons = new List<EnemyIcon>();
+        private readonly List<EnemyIcon> enemyIcons = new List<EnemyIcon>();
 
-        private CEnemyTemplateList enemyTemplates = new CEnemyTemplateList();
+        private readonly CEnemyTemplateList enemyTemplates = new CEnemyTemplateList();
 
-        private string selectedIconName = null;
+        private string? selectedIconName = null;
 
         public MainWindow()
         {
             InitializeComponent();
+            LoadDemoData();
+        }
+
+        private void LoadDemoData()
+        {
+            string iconsDir = Path.Combine(AppContext.BaseDirectory, "icons");
+            if (Directory.Exists(iconsDir))
+            {
+                LoadIconsFromFolder(iconsDir);
+                ShowIconsInListBox();
+            }
+
+            string demoJson = Path.Combine(AppContext.BaseDirectory, "enemies.json");
+            if (File.Exists(demoJson))
+            {
+                try
+                {
+                    enemyTemplates.LoadFromJson(demoJson);
+                    RefreshEnemiesList();
+                }
+                catch (Exception)
+                {
+
+                }
+            }
         }
 
         private void LoadFolderButton_Click(object sender, RoutedEventArgs e)
@@ -43,8 +69,7 @@ namespace EnemyEditor
         {
             enemyIcons.Clear();
 
-            string filter = "*.png";
-            string[] files = Directory.GetFiles(path, filter);
+            string[] files = Directory.GetFiles(path, "*.png");
 
             foreach (string file in files)
             {
@@ -65,12 +90,13 @@ namespace EnemyEditor
                 var panel = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Margin = new Thickness(4)
+                    Margin = new Thickness(4),
+                    Tag = icon
                 };
 
                 var image = new Image
                 {
-                    Source = new BitmapImage(new System.Uri(icon.ImagePath)),
+                    Source = new BitmapImage(new Uri(icon.ImagePath)),
                     Width = IconListSize,
                     Height = IconListSize,
                     Stretch = Stretch.Uniform
@@ -92,21 +118,53 @@ namespace EnemyEditor
 
         private void IconsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            var listBox = sender as ListBox;
-
-            if (listBox?.SelectedItem is StackPanel panel
-                && panel.Children.Count > 0
-                && panel.Children[0] is Image selectedImage)
+            if (IconsListBox.SelectedItem is StackPanel panel && panel.Tag is EnemyIcon icon)
             {
-                MainEnemyIcon.Source = new BitmapImage(
-                    new System.Uri(selectedImage.Source.ToString()));
-
-                selectedIconName = Path.GetFileName(selectedImage.Source.ToString());
-
+                MainEnemyIcon.Source = new BitmapImage(new Uri(icon.ImagePath));
+                selectedIconName = icon.Name;
                 IconNameBox.Text = selectedIconName;
-
-                this.Title = "Редактор противников — выбрана: " + selectedIconName;
+                Title = "Редактор противников - выбрана: " + selectedIconName;
             }
+        }
+
+        private bool TryReadForm(out int baseLife, out double lifeModifier, out int baseGold,
+            out double goldModifier, out double spawnChance)
+        {
+            lifeModifier = goldModifier = spawnChance = 0;
+            baseGold = 0;
+
+            if (!int.TryParse(BaseLifeBox.Text, out baseLife))
+            {
+                MessageBox.Show("BaseLife - целое число.");
+                return false;
+            }
+            if (!TryParseDouble(LifeModifierBox.Text, out lifeModifier))
+            {
+                MessageBox.Show("LifeModifier - число (например, 1.0).");
+                return false;
+            }
+            if (!int.TryParse(BaseGoldBox.Text, out baseGold))
+            {
+                MessageBox.Show("BaseGold - целое число.");
+                return false;
+            }
+            if (!TryParseDouble(GoldModifierBox.Text, out goldModifier))
+            {
+                MessageBox.Show("GoldModifier - число (например, 1.0).");
+                return false;
+            }
+            if (!TryParseDouble(SpawnChanceBox.Text, out spawnChance))
+            {
+                MessageBox.Show("SpawnChance - число (например, 0.5).");
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryParseDouble(string text, out double value)
+        {
+            return double.TryParse(text.Replace(',', '.'), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value);
         }
 
         private void AddEnemyButton_Click(object sender, RoutedEventArgs e)
@@ -123,59 +181,31 @@ namespace EnemyEditor
                 return;
             }
 
-            if (enemyTemplates.GetEnemyByName(NameBox.Text) != null)
+            if (enemyTemplates.GetEnemyByName(NameBox.Text.Trim()) != null)
             {
                 MessageBox.Show("Противник с таким именем уже существует.");
                 return;
             }
 
-            if (!int.TryParse(BaseLifeBox.Text, out int baseLife))
+            if (!TryReadForm(out int baseLife, out double lifeModifier, out int baseGold,
+                    out double goldModifier, out double spawnChance))
+                return;
+
+            try
             {
-                MessageBox.Show("BaseLife — целое число.");
+                enemyTemplates.AddEnemy(
+                    NameBox.Text, selectedIconName,
+                    baseLife, lifeModifier,
+                    baseGold, goldModifier,
+                    spawnChance);
+            }
+            catch (ArgumentException ex)
+            {
+                MessageBox.Show(ex.Message);
                 return;
             }
-
-            if (!double.TryParse(LifeModifierBox.Text,
-                    System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out double lifeModifier))
-            {
-                MessageBox.Show("LifeModifier — число (например, 1.0).");
-                return;
-            }
-
-            if (!int.TryParse(BaseGoldBox.Text, out int baseGold))
-            {
-                MessageBox.Show("BaseGold — целое число.");
-                return;
-            }
-
-            if (!double.TryParse(GoldModifierBox.Text,
-                    System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out double goldModifier))
-            {
-                MessageBox.Show("GoldModifier — число (например, 1.0).");
-                return;
-            }
-
-            if (!double.TryParse(SpawnChanceBox.Text,
-                    System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out double spawnChance))
-            {
-                MessageBox.Show("SpawnChance — число (например, 0.5).");
-                return;
-            }
-
-            enemyTemplates.AddEnemy(
-                NameBox.Text, selectedIconName,
-                baseLife, lifeModifier,
-                baseGold, goldModifier,
-                spawnChance);
 
             RefreshEnemiesList();
-
             NameBox.Text = "";
         }
 
@@ -191,6 +221,7 @@ namespace EnemyEditor
                 MessageBox.Show("Выберите противника в списке.");
             }
         }
+
         private void RefreshEnemiesList()
         {
             EnemiesListBox.ItemsSource = null;
@@ -209,8 +240,15 @@ namespace EnemyEditor
 
             if (dialog.ShowDialog() == true)
             {
-                enemyTemplates.SaveToJson(dialog.FileName);
-                MessageBox.Show("Сохранено: " + dialog.FileName);
+                try
+                {
+                    enemyTemplates.SaveToJson(dialog.FileName);
+                    MessageBox.Show("Сохранено: " + dialog.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Ошибка сохранения: " + ex.Message);
+                }
             }
         }
 
@@ -230,7 +268,7 @@ namespace EnemyEditor
                     enemyTemplates.LoadFromJson(dialog.FileName);
                     RefreshEnemiesList();
                 }
-                catch (System.Exception ex)
+                catch (Exception ex)
                 {
                     MessageBox.Show("Ошибка загрузки JSON: " + ex.Message);
                 }
@@ -244,21 +282,15 @@ namespace EnemyEditor
                 NameBox.Text = selected.Name;
                 IconNameBox.Text = selected.IconName;
                 BaseLifeBox.Text = selected.BaseLife.ToString();
-                LifeModifierBox.Text = selected.LifeModifier.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture);
+                LifeModifierBox.Text = selected.LifeModifier.ToString(CultureInfo.InvariantCulture);
                 BaseGoldBox.Text = selected.BaseGold.ToString();
-                GoldModifierBox.Text = selected.GoldModifier.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture);
-                SpawnChanceBox.Text = selected.SpawnChance.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture);
+                GoldModifierBox.Text = selected.GoldModifier.ToString(CultureInfo.InvariantCulture);
+                SpawnChanceBox.Text = selected.SpawnChance.ToString(CultureInfo.InvariantCulture);
 
                 selectedIconName = selected.IconName;
 
                 var icon = enemyIcons.FirstOrDefault(i => i.Name == selected.IconName);
-                if (icon != null)
-                {
-                    MainEnemyIcon.Source = new BitmapImage(new System.Uri(icon.ImagePath));
-                }
+                MainEnemyIcon.Source = icon != null ? new BitmapImage(new Uri(icon.ImagePath)) : null;
             }
         }
 
@@ -276,31 +308,30 @@ namespace EnemyEditor
                 return;
             }
 
-            var existing = enemyTemplates.GetEnemyByName(NameBox.Text);
+            var existing = enemyTemplates.GetEnemyByName(NameBox.Text.Trim());
             if (existing != null && existing != selected)
             {
                 MessageBox.Show("Противник с таким именем уже существует.");
                 return;
             }
 
-            if (!int.TryParse(BaseLifeBox.Text, out int baseLife)) { MessageBox.Show("BaseLife — целое число."); return; }
-            if (!double.TryParse(LifeModifierBox.Text, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture, out double lifeModifier))
-            { MessageBox.Show("LifeModifier — число."); return; }
-            if (!int.TryParse(BaseGoldBox.Text, out int baseGold)) { MessageBox.Show("BaseGold — целое число."); return; }
-            if (!double.TryParse(GoldModifierBox.Text, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture, out double goldModifier))
-            { MessageBox.Show("GoldModifier — число."); return; }
-            if (!double.TryParse(SpawnChanceBox.Text, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture, out double spawnChance))
-            { MessageBox.Show("SpawnChance — число."); return; }
+            if (!TryReadForm(out int baseLife, out double lifeModifier, out int baseGold,
+                    out double goldModifier, out double spawnChance))
+                return;
 
-            enemyTemplates.DeleteEnemyByName(selected.Name);
-            enemyTemplates.AddEnemy(NameBox.Text, selectedIconName ?? selected.IconName,
-                baseLife, lifeModifier, baseGold, goldModifier, spawnChance);
+            try
+            {
+                var updated = new CEnemyTemplate(NameBox.Text, selectedIconName ?? selected.IconName,
+                    baseLife, lifeModifier, baseGold, goldModifier, spawnChance);
+                enemyTemplates.ReplaceEnemy(selected, updated);
+            }
+            catch (ArgumentException ex)
+            {
+                MessageBox.Show(ex.Message);
+                return;
+            }
 
             RefreshEnemiesList();
-
         }
 
         private void StartGameButton_Click(object sender, RoutedEventArgs e)
@@ -311,7 +342,7 @@ namespace EnemyEditor
                 return;
             }
 
-            var window = new GameWindow(enemyTemplates, enemyIcons);
+            var window = new GameWindow(enemyTemplates, enemyIcons) { Owner = this };
             window.ShowDialog();
         }
     }
